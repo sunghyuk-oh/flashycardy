@@ -1,0 +1,138 @@
+---
+alwaysApply: true
+---
+
+# Authentication & Authorization Guidelines
+
+This project uses **Clerk** for all authentication and authorization.
+
+## Critical Security Principle
+
+**Users must ONLY be able to access their own data.** Every database query that retrieves user-specific data must be filtered by the authenticated user's ID.
+
+## Getting the Current User
+
+Always use Clerk's authentication helpers to get the current user:
+
+```typescript
+import { auth } from '@clerk/nextjs/server';
+
+// In Server Components, Server Actions, or Route Handlers
+const { userId } = await auth();
+
+if (!userId) {
+  // Handle unauthenticated state
+  redirect('/sign-in');
+  // or return an error
+}
+```
+
+## Required Practices
+
+1. **Always verify authentication** before any data operation:
+
+   ```typescript
+   const { userId } = await auth();
+   if (!userId) {
+     throw new Error('Unauthorized');
+   }
+   ```
+
+2. **Always filter queries by userId** when accessing user-specific data:
+
+   ```typescript
+   // CORRECT - Filtered by authenticated user
+   const decks = await db
+     .select()
+     .from(decksTable)
+     .where(eq(decksTable.userId, userId));
+
+   // WRONG - Returns all users' data
+   const decks = await db.select().from(decksTable);
+   ```
+
+3. **Verify ownership before updates/deletes**:
+
+   ```typescript
+   // First check if the resource belongs to the user
+   const [deck] = await db
+     .select()
+     .from(decksTable)
+     .where(eq(decksTable.id, deckId))
+     .where(eq(decksTable.userId, userId));
+
+   if (!deck) {
+     throw new Error('Not found or unauthorized');
+   }
+
+   // Then perform the operation
+   await db
+     .update(decksTable)
+     .set({ name: newName })
+     .where(eq(decksTable.id, deckId));
+   ```
+
+4. **Never trust client-provided userId** - Always use the userId from Clerk's `auth()` function
+
+5. **Use middleware for route protection** - See [src/middleware.ts](mdc:src/middleware.ts) for route-level authentication
+
+## Data Access Patterns
+
+### Reading Data
+
+Always include userId filter for user-specific tables:
+
+```typescript
+const userDecks = await db
+  .select()
+  .from(decksTable)
+  .where(eq(decksTable.userId, userId));
+```
+
+### Creating Data
+
+Always associate new records with the authenticated user:
+
+```typescript
+await db.insert(decksTable).values({
+  userId,
+  name,
+  description,
+});
+```
+
+### Updating/Deleting Data
+
+Always verify ownership first, then perform operation:
+
+```typescript
+// Verify ownership
+const [resource] = await db
+  .select()
+  .from(decksTable)
+  .where(eq(decksTable.id, resourceId))
+  .where(eq(decksTable.userId, userId));
+
+if (!resource) {
+  throw new Error('Unauthorized');
+}
+
+// Perform operation
+await db.delete(decksTable).where(eq(decksTable.id, resourceId));
+```
+
+## Common Security Mistakes to Avoid
+
+❌ **Never do this**:
+
+- Query without userId filter
+- Trust userId from client/URL parameters
+- Skip ownership verification on updates/deletes
+- Use IDs directly from user input without verification
+
+✅ **Always do this**:
+
+- Get userId from Clerk's `auth()`
+- Filter all queries by authenticated userId
+- Verify ownership before modifications
+- Return 404 (not 403) for unauthorized access to hide resource existence

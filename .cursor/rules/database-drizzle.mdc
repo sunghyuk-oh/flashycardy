@@ -1,0 +1,65 @@
+---
+alwaysApply: true
+description: Guidelines for database interactions using Drizzle ORM
+---
+
+# Database Interaction Guidelines
+
+This project uses **Drizzle ORM** for all database operations.
+
+## Core Files
+
+- **Database Schema**: [src/db/schema.ts](mdc:src/db/schema.ts) - Contains all table definitions
+- **Database Instance**: [src/db/index.ts](mdc:src/db/index.ts) - Exports the configured `db` instance
+
+## Required Practices
+
+1. **Always import and use the schema tables** from [src/db/schema.ts](mdc:src/db/schema.ts):
+
+   ```typescript
+   import { decksTable, cardsTable } from '@/db/schema';
+   ```
+
+2. **Always import and use the db instance** from [src/db/index.ts](mdc:src/db/index.ts):
+
+   ```typescript
+   import { db } from '@/db';
+   ```
+
+3. **Use Drizzle query methods** for all database operations:
+
+   - `db.select()` - For SELECT queries
+   - `db.insert()` - For INSERT operations
+   - `db.update()` - For UPDATE operations
+   - `db.delete()` - For DELETE operations
+
+4. **Never use raw SQL queries** - Always use Drizzle's type-safe query builder
+
+5. **Leverage Drizzle's type safety** - The schema provides full TypeScript types for all operations
+
+## Example Patterns
+
+```typescript
+// Query example
+const decks = await db
+  .select()
+  .from(decksTable)
+  .where(eq(decksTable.userId, userId));
+
+// Insert example
+await db.insert(decksTable).values({ userId, name, description });
+
+// Update example
+await db
+  .update(decksTable)
+  .set({ name: newName })
+  .where(eq(decksTable.id, deckId));
+
+// Delete example
+await db.delete(cardsTable).where(eq(cardsTable.id, cardId));
+```
+
+## Schema Overview
+
+- **decksTable**: Stores flashcard decks with userId, name, description
+- **cardsTable**: Stores individual cards with deckId (references decks), front, back content

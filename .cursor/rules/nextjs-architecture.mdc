@@ -1,0 +1,164 @@
+---
+alwaysApply: true
+---
+
+# Next.js Data Architecture Guidelines
+
+This project follows strict patterns for data handling in Next.js.
+
+## Data Retrieval
+
+**All data retrieval MUST be done via Server Components.**
+
+- Fetch data directly in Server Components (async components)
+- Never use client-side data fetching for database queries
+- Keep data fetching logic close to where it's used
+
+Example:
+
+```typescript
+// app/decks/page.tsx - Server Component
+import { db } from '@/db';
+import { decksTable } from '@/db/schema';
+
+export default async function DecksPage() {
+  const decks = await db.select().from(decksTable);
+
+  return <div>{/* render decks */}</div>;
+}
+```
+
+## Data Mutations
+
+**All database updates, deletes, and inserts MUST be done via Server Actions.**
+
+- Define server actions with `'use server'` directive
+- Place server actions in separate files or at the top of Server Components
+- Never perform mutations directly in Client Components
+
+Example:
+
+```typescript
+// app/actions/deck-actions.ts
+'use server';
+
+import { db } from '@/db';
+import { decksTable } from '@/db/schema';
+
+export async function createDeck(data: CreateDeckInput) {
+  const validated = createDeckSchema.parse(data);
+  await db.insert(decksTable).values(validated);
+}
+```
+
+## Data Validation
+
+**All data validation MUST be done using Zod.**
+
+- Define Zod schemas for all data inputs
+- Validate all data passed to server actions using `.parse()` or `.safeParse()`
+- Export TypeScript types from Zod schemas using `z.infer<typeof schema>`
+
+Example:
+
+```typescript
+import { z } from 'zod';
+
+export const createDeckSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  userId: z.string(),
+});
+
+export type CreateDeckInput = z.infer<typeof createDeckSchema>;
+```
+
+## Server Action Type Safety
+
+**CRITICAL: Never use FormData as a parameter type for server actions.**
+
+- Always define explicit TypeScript types for server action parameters
+- Derive types from Zod schemas using `z.infer<typeof schema>`
+- Validate the data inside the server action before use
+
+❌ **NEVER do this:**
+
+```typescript
+export async function createDeck(formData: FormData) {
+  // DON'T USE FormData type
+}
+```
+
+✅ **ALWAYS do this:**
+
+```typescript
+export async function createDeck(data: CreateDeckInput) {
+  const validated = createDeckSchema.parse(data);
+  // Now use validated data
+}
+```
+
+## Complete Example
+
+```typescript
+// schemas/deck.ts
+import { z } from 'zod';
+
+export const createDeckSchema = z.object({
+  name: z.string().min(1, 'Name is required'),
+  description: z.string().optional(),
+  userId: z.string(),
+});
+
+export type CreateDeckInput = z.infer<typeof createDeckSchema>;
+
+// actions/deck-actions.ts
+('use server');
+
+import { db } from '@/db';
+import { decksTable } from '@/db/schema';
+import { createDeckSchema, type CreateDeckInput } from '@/schemas/deck';
+
+export async function createDeck(data: CreateDeckInput) {
+  // Validate with Zod
+  const validated = createDeckSchema.parse(data);
+
+  // Perform database operation
+  await db.insert(decksTable).values(validated);
+}
+
+// app/decks/page.tsx (Server Component)
+import { db } from '@/db';
+import { decksTable } from '@/db/schema';
+import { CreateDeckForm } from './create-deck-form';
+
+export default async function DecksPage() {
+  // Data retrieval in Server Component
+  const decks = await db.select().from(decksTable);
+
+  return (
+    <div>
+      <CreateDeckForm />
+      {/* render decks */}
+    </div>
+  );
+}
+
+// app/decks/create-deck-form.tsx (Client Component)
+('use client');
+
+import { createDeck } from '@/actions/deck-actions';
+
+export function CreateDeckForm() {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Call server action with typed data
+    await createDeck({
+      name: 'My Deck',
+      userId: 'user_123',
+    });
+  };
+
+  return <form onSubmit={handleSubmit}>{/* form fields */}</form>;
+}
+```
